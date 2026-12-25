@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#10131c">
+<title>Parchís</title>
+<link rel="stylesheet" href="../shared/base.css">
+<style>
+  #bd{display:block;width:min(100%,calc(100dvh - 270px));aspect-ratio:1;margin:0 auto;border-radius:10px;flex:none;box-shadow:0 6px 24px rgba(0,0,0,.5);touch-action:manipulation}
+  .pc{transition:transform .12s linear}
+  .pc .body{stroke:#1a1a1a;stroke-width:.07}
+  .pc.can .in{animation:bump .45s infinite alternate}
+  .pc.can .body{stroke:#000;stroke-width:.13}
+  @keyframes bump{to{transform:scale(1.35)}}
+  .rules{color:var(--muted);font-size:14px;line-height:1.5;margin:0;padding-left:18px}
+  .rules b{color:var(--text)}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="bar">
+    <a href="../index.html">‹ Juegos</a>
+    <h1>Parchís</h1>
+    <button id="newBtn" type="button">Nueva</button>
+  </header>
+  <main id="main"></main>
+</div>
+<script src="../shared/ui.js"></script>
+<script>
+const KEY = 'parchis';
+const NS = 'http://www.w3.org/2000/svg';
+// Asientos en sentido contrario al reloj, empezando abajo a la derecha. yard = centro de la casa (x, y).
+const SEATS = [
+  { name: 'Amarillo', color: '#fdd835', ink: '#222', yard: [15, 15] },
+  { name: 'Azul', color: '#1e88e5', ink: '#fff', yard: [15, 4] },
+  { name: 'Rojo', color: '#e53935', ink: '#fff', yard: [4, 4] },
+  { name: 'Verde', color: '#43a047', ink: '#fff', yard: [4, 15] },
+];
+
+// Circuito de 68 casillas sobre una cuadrícula de 19x19, como [fila, columna].
+const PATH = [];
+for (let r = 18; r >= 11; r--) PATH.push([r, 10]);   // 0-7
+for (let c = 11; c <= 18; c++) PATH.push([10, c]);   // 8-15
+PATH.push([9, 18]);                                  // 16
+for (let c = 18; c >= 11; c--) PATH.push([8, c]);    // 17-24
+for (let r = 7; r >= 0; r--) PATH.push([r, 10]);     // 25-32
+PATH.push([0, 9]);                                   // 33
+for (let r = 0; r <= 7; r++) PATH.push([r, 8]);      // 34-41
+for (let c = 7; c >= 0; c--) PATH.push([8, c]);      // 42-49
+PATH.push([9, 0]);                                   // 50
+for (let c = 0; c <= 7; c++) PATH.push([10, c]);     // 51-58
+for (let r = 11; r <= 18; r++) PATH.push([r, 8]);    // 59-66
+PATH.push([18, 9]);                                  // 67
+
+// Pasillo final de cada asiento (7 casillas hacia el centro).
+const COR = [
+  [...Array(7)].map((_, k) => [17 - k, 9]),
+  [...Array(7)].map((_, k) => [9, 17 - k]),
+  [...Array(7)].map((_, k) => [1 + k, 9]),
+  [...Array(7)].map((_, k) => [9, 1 + k]),
+];
+const SAFE = new Set([4, 11, 16, 21, 28, 33, 38, 45, 50, 55, 62, 67]);
+const GOAL = 71; // posición de una ficha: -1 casa, 0..63 circuito, 64..70 pasillo, 71 meta
+
+let S = null, busy = false, pending = null, die = null;
+const els = {};
+const seat = () => S.seats[S.turn];
+const absIdx = (s, pos) => (4 + 17 * s + pos) % 68;
+
+function yardXY(s, i) {
+  const [x, y] = SEATS[s].yard;
+  return [x + (i % 2 ? 1.4 : -1.4), y + (i < 2 ? -1.4 : 1.4)];
+}
+function baseXY(s, i, pos) {
+  if (pos === -1) return yardXY(s, i);
+  if (pos === GOAL) {
+    const a = 8.9 + i * 0.4;
+    return [[a, 10.55], [10.55, a], [a, 8.45], [8.45, a]][s];
+  }
+  const [r, c] = pos <= 63 ? PATH[absIdx(s, pos)] : COR[s][pos - 64];
+  return [c + 0.5, r + 0.5];
+}
+
+function newState(n) {
+  const seats = n === 2 ? [0, 2] : n === 3 ? [0, 1, 2] : [0, 1, 2, 3];
+  const pieces = {};
+  seats.forEach(s => { pieces[s] = [0, -1, -1, -1]; });
+  return { seats, pieces, turn: 0, die: 0, sixes: 0, last: null, bonus: [], won: null };
+}
+
+function showSetup() {
+  const main = $('#main');
+  main.innerHTML = '';
+  pending = null;
+  busy = false;
+  const saved = store.load(KEY);
+  const np = choice('Jugadores', [2, 3, 4].map(v => ({ v, t: String(v) })), 2);
+  const rules = h('ul', { class: 'rules' });
+  rules.innerHTML =
+    '<li>Cada quien empieza con una ficha en su salida. Con un <b>5</b> sacas otra de casa.</li>' +
+    '<li>Con un <b>6</b> tiras otra vez. Al tercer 6 seguido, tu última ficha movida vuelve a casa.</li>' +
+    '<li>Si caes sobre una ficha rival la comes y cuentas <b>20</b>. Las casillas grises son seguras.</li>' +
+    '<li>Dos fichas del mismo color forman una <b>barrera</b> que nadie puede cruzar.</li>' +
+    '<li>Al meter una ficha a la meta cuentas <b>10</b>. Se entra con el número exacto.</li>';
+  main.append(h('div', { class: 'setup' },
+    h('div', { class: 'big-ico' }, '🎲'),
+    saved ? h('button', { class: 'btn primary', onclick: () => { S = saved; startGame(); } }, 'Continuar partida') : null,
+    np,
+    h('button', {
+      class: 'btn' + (saved ? '' : ' primary'),
+      onclick: () => { S = newState(np.value); store.save(KEY, S); startGame(); },
+    }, 'Nueva partida'),
+    rules
+  ));
+}
+
+function boardSVG() {
+  const line = 'stroke="#6b6558" stroke-width=".04"';
+  let s = '<svg id="bd" viewBox="0 0 19 19"><rect width="19" height="19" fill="#f4ecd8"/>';
+  SEATS.forEach((p, k) => {
+    const [x, y] = p.yard;
+    s += `<g opacity="${S.seats.includes(k) ? 1 : 0.3}"><rect x="${x - 3.7}" y="${y - 3.7}" width="7.4" height="7.4" rx="1" fill="${p.color}"/>`;
+    s += `<circle cx="${x}" cy="${y}" r="3" fill="#fff" opacity=".92"/>`;
+    for (let i = 0; i < 4; i++) {
+      const [a, b] = yardXY(k, i);
+      s += `<circle cx="${a}" cy="${b}" r=".58" fill="${p.color}" opacity=".3"/>`;
+    }
+    s += '</g>';
+  });
+  PATH.forEach(([r, c], i) => {
+    const fill = i % 17 === 4 ? SEATS[(i - 4) / 17].color : SAFE.has(i) ? '#c9ced9' : '#fff';
+    s += `<rect x="${c}" y="${r}" width="1" height="1" fill="${fill}" ${line}/>`;
+    if (SAFE.has(i)) s += `<circle cx="${c + 0.5}" cy="${r + 0.5}" r=".3" fill="none" stroke="rgba(0,0,0,.4)" stroke-width=".07"/>`;
+  });
+  COR.forEach((cells, k) => cells.forEach(([r, c]) => {
+    s += `<rect x="${c}" y="${r}" width="1" height="1" fill="${SEATS[k].color}" ${line}/>`;
+  }));
+  ['8,11 11,11 9.5,9.5', '11,8 11,11 9.5,9.5', '8,8 11,8 9.5,9.5', '8,8 8,11 9.5,9.5'].forEach((pts, k) => {
+    s += `<polygon points="${pts}" fill="${SEATS[k].color}" ${line}/>`;
+  });
+  return s + '<g id="pcs"></g></svg>';
+}
+
+function startGame() {
+  const main = $('#main');
+  main.innerHTML = '';
+  busy = false;
+  pending = null;
+  if (!S.bonus) S.bonus = [];
+  els.turn = h('div', { class: 'turn' });
+  els.msg = h('div', { class: 'msg' }, 'Toca el dado.');
+  els.chips = h('div', { class: 'chips' });
+  die = makeDie();
+  die.el.addEventListener('click', onRoll);
+  main.append(els.turn);
+  main.insertAdjacentHTML('beforeend', boardSVG());
+  main.append(h('div', { class: 'controls' }, die.el, els.msg), els.chips);
+  els.svg = $('#bd');
+  els.svg.addEventListener('pointerdown', onBoardTap);
+  els.pc = {};
+  for (const s of S.seats) {
+    els.pc[s] = [];
+    for (let i = 0; i < 4; i++) {
+      const e = document.createElementNS(NS, 'g');
+      e.setAttribute('class', 'pc');
+      e.innerHTML = `<g class="sz"><g class="in"><circle class="body" r=".45" fill="${SEATS[s].color}"/><circle r=".15" fill="rgba(255,255,255,.6)"/></g></g>`;
+      $('#pcs').append(e);
+      els.pc[s].push(e);
+    }
+  }
+  renderPieces();
+  renderTurn();
+  die.enable(true);
+}
+
+function say(t) { els.msg.textContent = t; }
+
+function renderTurn() {
+  const p = SEATS[seat()];
+  els.turn.textContent = 'Turno de ' + p.name;
+  els.turn.style.background = p.color;
+  els.turn.style.color = p.ink;
+  chipsHTML(els.chips, S.seats.map(s => ({
+    color: SEATS[s].color,
+    text: SEATS[s].name + ' · ' + S.pieces[s].filter(v => v === GOAL).length + '/4',
+  })), S.turn);
+}
+
+function renderPieces() {
+  const map = {}, list = [];
+  for (const s of S.seats) {
+    S.pieces[s].forEach((p, i) => {
+      const [x, y] = baseXY(s, i, p);
+      const o = { s, i, x, y, key: p >= 0 && p < GOAL ? x + ',' + y : null };
+      list.push(o);
+      if (o.key) (map[o.key] = map[o.key] || []).push(o);
+    });
+  }
+  const OFF = [[-0.21, -0.21], [0.21, 0.21], [0.21, -0.21], [-0.21, 0.21]];
+  for (const o of list) {
+    let { x, y } = o, sc = 1;
+    const g = o.key && map[o.key];
+    if (g && g.length > 1) {
+      const k = g.indexOf(o) % 4;
+      x += OFF[k][0];
+      y += OFF[k][1];
+      sc = 0.72;
+    }
+    if (S.pieces[o.s][o.i] === GOAL) sc = 0.45;
+    const e = els.pc[o.s][o.i];
+    e.style.transform = `translate(${x}px,${y}px)`;
+    e.firstChild.style.transform = `scale(${sc})`;
+  }
+}
+
+function markCan(moves) {
+  const s = seat();
+  for (const k of S.seats) els.pc[k].forEach(e => e.classList.remove('can'));
+  S.pieces[s].forEach((p, i) => {
+    if (moves.some(m => m.from === p)) {
+      els.pc[s][i].classList.add('can');
+      $('#pcs').append(els.pc[s][i]); // al frente
+    }
+  });
+}
+
+// Fichas que están en una casilla del circuito.
+function occupants(idx) {
+  const out = [];
+  for (const s of S.seats) {
+    S.pieces[s].forEach((p, i) => { if (p >= 0 && p <= 63 && absIdx(s, p) === idx) out.push({ s, i }); });
+  }
+  return out;
+}
+function isBarrier(idx) {
+  const o = occupants(idx);
+  return o.length >= 2 && o[0].s === o[1].s;
+}
+
+// Movimientos posibles al contar n. isDie: es tirada de dado (no premio), así que un 5 saca ficha.
+function legalMoves(s, n, isDie) {
+  const moves = [], seen = new Set();
+  S.pieces[s].forEach((p, i) => {
+    if (p === GOAL || seen.has(p)) return;
+    if (p === -1) {
+      if (!isDie || n !== 5) return;
+      const o = occupants(absIdx(s, 0));
+      const own = o.filter(x => x.s === s).length;
+      if (own >= 2) return;
+      const rivals = o.filter(x => x.s !== s);
+      seen.add(p);
+      moves.push({ i, from: -1, to: 0, capture: o.length >= 2 ? rivals[rivals.length - 1] : null });
+      return;
+    }
+    const t = p + n;
+    if (t > GOAL) return;
+    for (let q = p + 1; q <= t && q <= 63; q++) if (isBarrier(absIdx(s, q))) return;
+    let capture = null;
+    if (t <= 63) {
+      const idx = absIdx(s, t), o = occupants(idx);
+      if (o.length >= 2) return;
+      if (o.length === 1 && o[0].s !== s && !SAFE.has(idx)) capture = o[0];
+    }
+    seen.add(p);
+    moves.push({ i, from: p, to: t, capture });
+  });
+  // Con un 5, sacar ficha de casa es obligatorio.
+  const out = moves.filter(m => m.from === -1);
+  return out.length ? out : moves;
+}
+
+async function onRoll() {
+  if (busy || pending || S.won != null) return;
+  busy = true;
+  die.enable(false);
+  const v = await die.roll();
+  const s = seat();
+  S.die = v;
+  if (v === 6 && ++S.sixes === 3) {
+    const L = S.last;
+    if (L != null && S.pieces[s][L] >= 0 && S.pieces[s][L] <= 63) {
+      S.pieces[s][L] = -1;
+      say('Tercer 6 seguido: tu última ficha vuelve a casa.');
+    } else say('Tercer 6 seguido: pierdes el turno.');
+    renderPieces();
+    await sleep(1500);
+    return endTurn();
+  }
+  return resolve(v, true);
+}
+
+async function resolve(n, isDie) {
+  const moves = legalMoves(seat(), n, isDie);
+  if (!moves.length) {
+    say(isDie ? `Sacaste ${n}. No hay movimiento posible.` : `No puedes contar ${n}.`);
+    await sleep(1100);
+    return afterMove();
+  }
+  if (moves.length === 1) {
+    say(isDie ? `Sacaste ${n}.` : `Premio: cuentas ${n}.`);
+    await sleep(350);
+    return doMove(moves[0]);
+  }
+  pending = { moves };
+  busy = false;
+  say(isDie ? `Sacaste ${n}. Toca la ficha que quieres mover.` : `Premio: cuenta ${n}. Toca una ficha.`);
+  markCan(moves);
+}
+
+function onBoardTap(ev) {
+  if (!pending || busy) return;
+  const r = els.svg.getBoundingClientRect();
+  const x = (ev.clientX - r.left) / r.width * 19, y = (ev.clientY - r.top) / r.height * 19;
+  const s = seat();
+  let best = null, bd = 1.8;
+  S.pieces[s].forEach((p, i) => {
+    const m = pending.moves.find(m => m.from === p);
+    if (!m) return;
+    const [px, py] = baseXY(s, i, p);
+    const d = Math.hypot(px - x, py - y);
+    if (d < bd) { bd = d; best = { ...m, i }; }
+  });
+  if (!best) return;
+  pending = null;
+  busy = true;
+  markCan([]);
+  doMove(best);
+}
+
+async function doMove(m) {
+  const s = seat(), P = S.pieces[s];
+  if (m.from === -1) {
+    P[m.i] = 0;
+    renderPieces();
+    await sleep(300);
+  } else {
+    const step = m.to - m.from > 8 ? 70 : 130;
+    for (let p = m.from + 1; p <= m.to; p++) { P[m.i] = p; renderPieces(); await sleep(step); }
+  }
+  S.last = m.i;
+  if (m.capture) {
+    const c = m.capture;
+    S.pieces[c.s][c.i] = -1;
+    renderPieces();
+    say(`¡${SEATS[s].name} come a ${SEATS[c.s].name}! Premio de 20.`);
+    S.bonus.push(20);
+    await sleep(1100);
+  }
+  if (m.to === GOAL) {
+    renderTurn();
+    if (P.every(p => p === GOAL)) return win(s);
+    say('¡Ficha en la meta! Premio de 10.');
+    S.bonus.push(10);
+    await sleep(1100);
+  }
+  return afterMove();
+}
+
+function afterMove() {
+  if (S.bonus.length) return resolve(S.bonus.shift(), false);
+  if (S.die === 6) {
+    S.die = 0;
+    busy = false;
+    store.save(KEY, S);
+    say('¡Seis! Tira otra vez.');
+    die.enable(true);
+    return;
+  }
+  endTurn();
+}
+
+function endTurn() {
+  S.turn = (S.turn + 1) % S.seats.length;
+  S.sixes = 0;
+  S.last = null;
+  S.die = 0;
+  S.bonus = [];
+  busy = false;
+  pending = null;
+  store.save(KEY, S);
+  renderTurn();
+  say('Toca el dado.');
+  die.enable(true);
+}
+
+function win(s) {
+  S.won = s;
+  store.clear(KEY);
+  const n = S.seats.length;
+  modal('🏆 ¡Ganó ' + SEATS[s].name + '!', null, [
+    { t: 'Jugar de nuevo', primary: true, fn: () => { S = newState(n); store.save(KEY, S); startGame(); } },
+    { t: 'Otros juegos', fn: () => { location.href = '../index.html'; } },
+  ]);
+}
+
+wireNewButton(KEY, showSetup);
+showSetup();
+</script>
+</body>
+</html>

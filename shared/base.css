@@ -1,0 +1,78 @@
+:root{
+  --bg:#10131c; --panel:#1b2031; --panel2:#272d45; --line:#343b5a;
+  --text:#f3f5fb; --muted:#9da6c2; --accent:#ffb300;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{
+  margin:0;min-height:100%;background:var(--bg);color:var(--text);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  overscroll-behavior:none;-webkit-user-select:none;user-select:none;touch-action:manipulation;
+}
+.app{
+  max-width:560px;margin:0 auto;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;
+  padding:env(safe-area-inset-top) 10px calc(10px + env(safe-area-inset-bottom));
+}
+#main{flex:1;display:flex;flex-direction:column;min-height:0}
+
+/* barra superior */
+.bar{display:flex;align-items:center;gap:8px;height:52px;flex:none}
+.bar h1{font-size:16px;margin:0;flex:1;text-align:center;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar a,.bar button{
+  min-width:74px;height:40px;flex:none;border-radius:12px;border:1px solid var(--line);background:var(--panel);
+  color:var(--text);font:inherit;font-size:14px;display:flex;align-items:center;justify-content:center;
+  text-decoration:none;cursor:pointer;padding:0 10px;
+}
+
+/* botones */
+.btn{
+  min-height:52px;border-radius:14px;border:1px solid var(--line);background:var(--panel2);color:var(--text);
+  font:inherit;font-size:17px;font-weight:600;padding:0 18px;cursor:pointer;width:100%;
+}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#1d1600}
+.btn:active{transform:scale(.98)}
+
+/* pantalla de inicio de cada juego */
+.setup{display:flex;flex-direction:column;gap:14px;padding:8px 4px 20px;margin:auto 0}
+.big-ico{font-size:64px;text-align:center;line-height:1.1}
+.field .label{font-size:14px;color:var(--muted);margin:0 0 6px 2px}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.segbtn{
+  flex:1;min-width:52px;min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--panel);
+  color:var(--text);font:inherit;font-size:16px;font-weight:600;cursor:pointer;padding:0 8px;
+}
+.segbtn.on{background:var(--text);color:var(--bg);border-color:var(--text)}
+.hint{color:var(--muted);font-size:14px;line-height:1.45;margin:4px 2px}
+.hint b{color:var(--text)}
+
+/* turno, mensajes, marcadores */
+.turn{padding:9px 12px;border-radius:12px;font-weight:700;text-align:center;margin:2px 0 8px;font-size:16px;flex:none}
+.controls{display:flex;align-items:center;gap:14px;padding:12px 4px 6px;flex:none;min-height:96px}
+.msg{flex:1;font-size:16px;line-height:1.35}
+.chips{display:flex;gap:6px;flex-wrap:wrap;flex:none;padding:4px 0}
+.chip{
+  display:flex;align-items:center;gap:6px;background:var(--panel);border:2px solid transparent;border-radius:999px;
+  padding:5px 10px 5px 6px;font-size:13px;color:var(--muted);
+}
+.chip.on{border-color:var(--text);color:var(--text)}
+.chip i{width:14px;height:14px;border-radius:50%;display:block;border:1px solid rgba(255,255,255,.5)}
+
+/* dado */
+.die{
+  width:76px;height:76px;border-radius:18px;border:0;background:#fff;display:grid;flex:none;
+  grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);padding:11px;cursor:pointer;
+  box-shadow:0 4px 0 #b9bdc9,0 8px 18px rgba(0,0,0,.45);
+}
+.die .pip{width:13px;height:13px;border-radius:50%;background:#1b1e2b;opacity:0;place-self:center}
+.die .pip.on{opacity:1}
+.die.rolling{animation:shake .12s infinite}
+.die.ready{animation:ready .9s infinite alternate}
+.die:disabled{opacity:.6;cursor:default}
+@keyframes shake{0%{transform:rotate(-12deg)}50%{transform:rotate(12deg) scale(1.06)}100%{transform:rotate(-12deg)}}
+@keyframes ready{to{transform:scale(1.07);box-shadow:0 4px 0 #b9bdc9,0 0 0 6px rgba(255,179,0,.55)}}
+
+/* ventanas */
+.overlay{position:fixed;inset:0;background:rgba(5,7,12,.72);display:flex;align-items:center;justify-content:center;padding:20px;z-index:50}
+.modal{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:22px 18px 16px;width:100%;max-width:380px;text-align:center}
+.modal h2{margin:0 0 8px;font-size:22px}
+.modal-body{color:var(--muted);font-size:15px;line-height:1.5;margin-bottom:6px}
+.modal-btns{display:flex;flex-direction:column;gap:8px;margin-top:14px}

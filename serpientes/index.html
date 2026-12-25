@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#10131c">
+<title>Serpientes y escaleras</title>
+<link rel="stylesheet" href="../shared/base.css">
+<style>
+  .board{position:relative;width:min(100%,calc(100dvh - 270px));aspect-ratio:1;margin:0 auto;border-radius:10px;overflow:hidden;flex:none;box-shadow:0 6px 24px rgba(0,0,0,.5)}
+  .grid{position:absolute;inset:0;display:grid;grid-template-columns:repeat(10,1fr);grid-template-rows:repeat(10,1fr)}
+  .cell{font-size:clamp(8px,2.4vw,13px);font-weight:700;color:rgba(40,40,40,.6);padding:2px 0 0 3px}
+  .cell.a{background:#f6e7c4}
+  .cell.b{background:#e3efd0}
+  .cell.goal{background:#ffca28;color:#4a3500}
+  .overlay-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+  .token{
+    position:absolute;width:6.6%;height:6.6%;border-radius:50%;border:2px solid #fff;transform:translate(-50%,-50%);
+    box-shadow:0 2px 5px rgba(0,0,0,.6);transition:left .16s linear,top .16s linear;z-index:2;
+  }
+  .token.slide{transition:left .7s ease-in-out,top .7s ease-in-out}
+  .token.active{z-index:3;animation:tk .7s infinite alternate}
+  @keyframes tk{to{box-shadow:0 0 0 4px rgba(255,255,255,.85),0 2px 5px rgba(0,0,0,.6)}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="bar">
+    <a href="../index.html">‹ Juegos</a>
+    <h1>Serpientes y escaleras</h1>
+    <button id="newBtn" type="button">Nueva</button>
+  </header>
+  <main id="main"></main>
+</div>
+<script src="../shared/ui.js"></script>
+<script>
+const KEY = 'serpientes';
+const LADDERS = { 3: 22, 8: 30, 28: 55, 36: 62, 51: 72, 58: 84, 71: 92, 80: 99 };
+const SNAKES = { 17: 5, 34: 12, 48: 26, 64: 41, 77: 56, 87: 49, 93: 68, 98: 79 };
+const SNAKE_COLORS = ['#2e7d32', '#c62828', '#6a1b9a', '#00838f', '#ef6c00', '#ad1457', '#33691e', '#4527a0'];
+let S = null, busy = false, die = null;
+const els = {};
+
+// Centro de la casilla n (1..100) en porcentaje del tablero.
+function xy(n) {
+  const r = Math.floor((n - 1) / 10);
+  let c = (n - 1) % 10;
+  if (r % 2) c = 9 - c;
+  return [c * 10 + 5, (9 - r) * 10 + 5];
+}
+
+function showSetup() {
+  const main = $('#main');
+  main.innerHTML = '';
+  const saved = store.load(KEY);
+  const np = choice('Jugadores', [2, 3, 4, 5, 6].map(v => ({ v, t: String(v) })), 2);
+  main.append(h('div', { class: 'setup' },
+    h('div', { class: 'big-ico' }, '🐍🪜'),
+    saved ? h('button', { class: 'btn primary', onclick: () => { S = saved; startGame(); } }, 'Continuar partida') : null,
+    np,
+    h('button', {
+      class: 'btn' + (saved ? '' : ' primary'),
+      onclick: () => { S = { n: np.value, pos: Array(np.value).fill(1), turn: 0, won: null }; store.save(KEY, S); startGame(); },
+    }, 'Nueva partida'),
+    h('p', { class: 'hint' }, 'Sube por las escaleras y baja por las serpientes. Con un 6 tiras otra vez. Gana quien llegue exacto a la casilla 100.')
+  ));
+}
+
+function overlaySVG() {
+  let s = '<svg class="overlay-svg" viewBox="0 0 100 100" aria-hidden="true">';
+  for (const [a, b] of Object.entries(LADDERS)) {
+    const [x1, y1] = xy(+a), [x2, y2] = xy(b);
+    const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy), px = -dy / L * 1.6, py = dx / L * 1.6;
+    s += '<g stroke="#8d5a2b" stroke-width="1" stroke-linecap="round">';
+    s += `<line x1="${x1 + px}" y1="${y1 + py}" x2="${x2 + px}" y2="${y2 + py}"/>`;
+    s += `<line x1="${x1 - px}" y1="${y1 - py}" x2="${x2 - px}" y2="${y2 - py}"/>`;
+    const k = Math.floor(L / 4);
+    for (let i = 1; i < k; i++) {
+      const t = i / k, x = x1 + dx * t, y = y1 + dy * t;
+      s += `<line x1="${x + px}" y1="${y + py}" x2="${x - px}" y2="${y - py}" stroke-width=".8"/>`;
+    }
+    s += '</g>';
+  }
+  Object.entries(SNAKES).forEach(([a, b], k) => {
+    const [x1, y1] = xy(+a), [x2, y2] = xy(b);
+    const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy), px = -dy / L, py = dx / L;
+    const waves = Math.max(2, Math.round(L / 13));
+    const col = SNAKE_COLORS[k % SNAKE_COLORS.length];
+    let d = '';
+    for (let i = 0; i <= 48; i++) {
+      const t = i / 48, o = 2.4 * Math.sin(t * waves * Math.PI);
+      d += (i ? 'L' : 'M') + (x1 + dx * t + px * o).toFixed(2) + ' ' + (y1 + dy * t + py * o).toFixed(2);
+    }
+    s += `<path d="${d}" fill="none" stroke="${col}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+    s += `<path d="${d}" fill="none" stroke="rgba(255,255,255,.4)" stroke-width=".6" stroke-dasharray="1.2 2.4" stroke-linecap="round"/>`;
+    s += `<circle cx="${x1}" cy="${y1}" r="2.5" fill="${col}"/>`;
+    for (const e of [-1, 1]) {
+      s += `<circle cx="${x1 + e}" cy="${y1 - .5}" r=".75" fill="#fff"/><circle cx="${x1 + e}" cy="${y1 - .5}" r=".35" fill="#111"/>`;
+    }
+  });
+  return s + '</svg>';
+}
+
+function startGame() {
+  const main = $('#main');
+  main.innerHTML = '';
+  busy = false;
+  const board = h('div', { class: 'board' });
+  const grid = h('div', { class: 'grid' });
+  for (let vr = 0; vr < 10; vr++) {
+    const r = 9 - vr;
+    for (let c = 0; c < 10; c++) {
+      const n = r * 10 + (r % 2 ? 9 - c : c) + 1;
+      grid.append(h('div', { class: 'cell ' + ((vr + c) % 2 ? 'a' : 'b') + (n === 100 ? ' goal' : '') }, String(n)));
+    }
+  }
+  board.append(grid);
+  board.insertAdjacentHTML('beforeend', overlaySVG());
+  els.tokens = [];
+  for (let i = 0; i < S.n; i++) {
+    const t = h('div', { class: 'token', style: 'background:' + PLAYERS[i].color });
+    els.tokens.push(t);
+    board.append(t);
+  }
+  die = makeDie();
+  die.el.addEventListener('click', onRoll);
+  els.turn = h('div', { class: 'turn' });
+  els.msg = h('div', { class: 'msg' }, 'Toca el dado.');
+  els.chips = h('div', { class: 'chips' });
+  main.append(els.turn, board, h('div', { class: 'controls' }, die.el, els.msg), els.chips);
+  die.enable(true);
+  render();
+}
+
+function say(t) { els.msg.textContent = t; }
+
+function render() {
+  const groups = {};
+  S.pos.forEach((p, i) => { (groups[p] = groups[p] || []).push(i); });
+  S.pos.forEach((p, i) => {
+    const g = groups[p], k = g.indexOf(i);
+    let [x, y] = xy(p);
+    if (g.length > 1) {
+      const ang = 2 * Math.PI * k / g.length;
+      x += Math.cos(ang) * 2.6;
+      y += Math.sin(ang) * 2.6;
+    }
+    const t = els.tokens[i];
+    t.style.left = x + '%';
+    t.style.top = y + '%';
+    t.classList.toggle('active', i === S.turn && S.won == null);
+  });
+  const p = PLAYERS[S.turn];
+  els.turn.textContent = 'Turno de ' + p.name;
+  els.turn.style.background = p.color;
+  els.turn.style.color = p.ink;
+  chipsHTML(els.chips, S.pos.map((v, i) => ({ color: PLAYERS[i].color, text: PLAYERS[i].name + ' · ' + v })), S.turn);
+}
+
+async function onRoll() {
+  if (busy || S.won != null) return;
+  busy = true;
+  die.enable(false);
+  const v = await die.roll();
+  const i = S.turn, from = S.pos[i];
+  if (from + v > 100) {
+    say(`Sacaste ${v}. Necesitas ${100 - from} exacto.`);
+    await sleep(1100);
+  } else {
+    say(`Sacaste ${v}.`);
+    for (let k = 0; k < v; k++) { S.pos[i]++; render(); await sleep(180); }
+    const p = S.pos[i], to = LADDERS[p] || SNAKES[p];
+    if (to) {
+      say(LADDERS[p] ? `¡Escalera! Subes a la ${to}.` : `¡Serpiente! Bajas a la ${to}.`);
+      await sleep(350);
+      els.tokens[i].classList.add('slide');
+      S.pos[i] = to;
+      render();
+      await sleep(800);
+      els.tokens[i].classList.remove('slide');
+    }
+    if (S.pos[i] === 100) {
+      S.won = i;
+      store.clear(KEY);
+      render();
+      const n = S.n;
+      modal('🏆 ¡Ganó ' + PLAYERS[i].name + '!', null, [
+        { t: 'Jugar de nuevo', primary: true, fn: () => { S = { n, pos: Array(n).fill(1), turn: 0, won: null }; store.save(KEY, S); startGame(); } },
+        { t: 'Otros juegos', fn: () => { location.href = '../index.html'; } },
+      ]);
+      return;
+    }
+  }
+  if (v === 6) say('¡Seis! Tiras otra vez.');
+  else { S.turn = (S.turn + 1) % S.n; say('Toca el dado.'); }
+  store.save(KEY, S);
+  render();
+  busy = false;
+  die.enable(true);
+}
+
+wireNewButton(KEY, showSetup);
+showSetup();
+</script>
+</body>
+</html>

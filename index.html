@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#10131c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Sala de Juegos</title>
+<link rel="stylesheet" href="shared/base.css">
+<style>
+  .hero{padding:34px 6px 18px}
+  .hero h1{margin:0;font-size:34px;letter-spacing:-.5px}
+  .hero p{margin:6px 0 0;color:var(--muted);font-size:16px}
+  .games{display:flex;flex-direction:column;gap:12px}
+  .game{
+    display:flex;align-items:center;gap:14px;padding:16px;border-radius:20px;text-decoration:none;color:var(--text);
+    background:var(--panel);border:1px solid var(--line);border-left:6px solid var(--c);min-height:96px;
+  }
+  .game:active{transform:scale(.985);background:var(--panel2)}
+  .ico{font-size:44px;width:60px;text-align:center;flex:none}
+  .info{flex:1;display:flex;flex-direction:column;gap:4px}
+  .info b{font-size:20px}
+  .info small{color:var(--muted);font-size:14px}
+  .go{font-size:30px;color:var(--muted)}
+  .foot{margin-top:auto;padding:22px 6px 6px;color:var(--muted);font-size:13px;text-align:center}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="hero">
+    <h1>Sala de Juegos</h1>
+    <p>Elige un juego. Se juega pasando el celular por turnos.</p>
+  </header>
+  <nav class="games">
+    <a class="game" href="serpientes/index.html" data-key="serpientes" style="--c:#43a047">
+      <span class="ico">🐍</span>
+      <span class="info"><b>Serpientes y escaleras</b><small>2 a 6 jugadores</small></span>
+      <span class="go">›</span>
+    </a>
+    <a class="game" href="parchis/index.html" data-key="parchis" style="--c:#fdd835">
+      <span class="ico">🎲</span>
+      <span class="info"><b>Parchís</b><small>2 a 4 jugadores</small></span>
+      <span class="go">›</span>
+    </a>
+    <a class="game" href="memorama/index.html" data-key="memorama" style="--c:#5e35b1">
+      <span class="ico">🃏</span>
+      <span class="info"><b>Memorama</b><small>1 a 4 jugadores</small></span>
+      <span class="go">›</span>
+    </a>
+  </nav>
+  <p class="foot">Las partidas se guardan en este dispositivo.</p>
+</div>
+<script src="shared/ui.js"></script>
+<script>
+  document.querySelectorAll('.game').forEach(a => {
+    if (store.load(a.dataset.key)) a.querySelector('small').append(' · partida guardada');
+  });
+</script>
+</body>
+</html>

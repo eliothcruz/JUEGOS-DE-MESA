@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#10131c">
+<title>Memorama</title>
+<link rel="stylesheet" href="../shared/base.css">
+<style>
+  .app{height:100vh;height:100dvh}
+  .gridwrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+  .mgrid{display:grid;gap:8px}
+  .card{padding:0;border:0;background:none;perspective:600px;cursor:pointer;font:inherit;display:block}
+  .card .in{position:relative;display:block;width:100%;height:100%;transition:transform .35s;transform-style:preserve-3d}
+  .card.up .in{transform:rotateY(180deg)}
+  .card .back,.card .face{
+    position:absolute;inset:0;display:flex;align-items:center;justify-content:center;border-radius:12px;
+    backface-visibility:hidden;-webkit-backface-visibility:hidden;
+  }
+  .card .back{background:linear-gradient(135deg,#3949ab,#6a3fc0);color:rgba(255,255,255,.45);font-weight:800;font-size:.6em;border:2px solid rgba(255,255,255,.16)}
+  .card .face{background:#fff;transform:rotateY(180deg);line-height:1}
+  .card.done .face{box-shadow:inset 0 0 0 4px var(--pc);opacity:.8}
+  .solo{color:var(--muted);font-size:15px;text-align:center;padding:6px 0;flex:none}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="bar">
+    <a href="../index.html">‹ Juegos</a>
+    <h1>Memorama</h1>
+    <button id="newBtn" type="button">Nueva</button>
+  </header>
+  <main id="main"></main>
+</div>
+<script src="../shared/ui.js"></script>
+<script>
+const KEY = 'memorama';
+const THEMES = {
+  animales: ['🐶', '🐱', '🦊', '🐻', '🐼', '🐨', '🦁', '🐯', '🐮', '🐷', '🐸', '🐵', '🐔', '🐧', '🦉', '🦄', '🐢', '🐙', '🦋', '🐳'],
+  comida: ['🍎', '🍌', '🍉', '🍇', '🍓', '🍍', '🥑', '🌽', '🌮', '🍕', '🍔', '🍩', '🍪', '🍦', '🥕', '🍋', '🍒', '🥐', '🧀', '🍿'],
+  fiesta: ['⚽', '🎸', '🚀', '🎈', '🎁', '🌈', '⭐', '🌙', '🔥', '🎲', '🚗', '🎨', '👑', '💎', '🔔', '🌵', '🎃', '🏆', '🎯', '⚓'],
+};
+const SIZES = { 12: [3, 4], 16: [4, 4], 20: [4, 5], 24: [4, 6], 30: [5, 6] };
+let S = null, first = null, lock = false;
+const els = {};
+
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function newState(n, size, theme) {
+  const pool = theme === 'mixto' ? shuffle(Object.values(THEMES).flat()) : shuffle([...THEMES[theme]]);
+  const pick = pool.slice(0, size / 2);
+  const cards = shuffle([...pick, ...pick]).map(e => ({ e, done: -1 }));
+  return { n, size, theme, cards, turn: 0, scores: Array(n).fill(0), moves: 0 };
+}
+
+function showSetup() {
+  const main = $('#main');
+  main.innerHTML = '';
+  const saved = store.load(KEY);
+  const np = choice('Jugadores', [1, 2, 3, 4].map(v => ({ v, t: String(v) })), 2);
+  const sz = choice('Cartas', [12, 16, 20, 24, 30].map(v => ({ v, t: String(v) })), 16);
+  const th = choice('Tema', [{ v: 'animales', t: '🐶 Animales' }, { v: 'comida', t: '🍕 Comida' }, { v: 'fiesta', t: '🎈 Fiesta' }, { v: 'mixto', t: '🎲 Mixto' }], 'animales');
+  main.append(h('div', { class: 'setup' },
+    h('div', { class: 'big-ico' }, '🃏'),
+    saved ? h('button', { class: 'btn primary', onclick: () => { S = saved; startGame(); } }, 'Continuar partida') : null,
+    np, sz, th,
+    h('button', {
+      class: 'btn' + (saved ? '' : ' primary'),
+      onclick: () => { S = newState(np.value, sz.value, th.value); store.save(KEY, S); startGame(); },
+    }, 'Nueva partida'),
+    h('p', { class: 'hint' }, 'Voltea dos cartas. Si son pareja te las quedas y sigues jugando; si no, pasa el turno.')
+  ));
+}
+
+function startGame() {
+  const main = $('#main');
+  main.innerHTML = '';
+  first = null;
+  lock = false;
+  els.turn = h('div', { class: 'turn' });
+  els.chips = h('div', { class: S.n > 1 ? 'chips' : 'solo' });
+  els.grid = h('div', { class: 'mgrid' });
+  els.wrap = h('div', { class: 'gridwrap' }, els.grid);
+  els.cards = S.cards.map((c, i) => {
+    const b = h('button', { type: 'button', class: 'card' + (c.done >= 0 ? ' up done' : '') },
+      h('span', { class: 'in' }, h('span', { class: 'back' }, '?'), h('span', { class: 'face' }, c.e)));
+    if (c.done >= 0) b.style.setProperty('--pc', PLAYERS[c.done].color);
+    b.addEventListener('click', () => tap(i));
+    els.grid.append(b);
+    return b;
+  });
+  main.append(S.n > 1 ? els.turn : null, els.wrap, els.chips);
+  layout();
+  renderScore();
+}
+
+// Ajusta el tamaño de las cartas para que todo quepa sin hacer scroll.
+function layout() {
+  if (!els.wrap || !els.wrap.isConnected) return;
+  let [cols, rows] = SIZES[S.size];
+  const W = els.wrap.clientWidth, H = els.wrap.clientHeight, gap = 8;
+  if (W > H) [cols, rows] = [rows, cols];
+  const w = Math.floor(Math.min((W - gap * (cols - 1)) / cols, (H - gap * (rows - 1)) / rows / 1.15));
+  els.grid.style.gridTemplateColumns = `repeat(${cols},${w}px)`;
+  els.grid.style.gridAutoRows = Math.floor(w * 1.15) + 'px';
+  els.grid.style.fontSize = Math.floor(w * 0.55) + 'px';
+}
+window.addEventListener('resize', layout);
+
+function renderScore() {
+  const total = S.size / 2, found = S.cards.filter(c => c.done >= 0).length / 2;
+  if (S.n === 1) {
+    els.chips.textContent = `Movimientos: ${S.moves} · Parejas: ${found}/${total}`;
+    return;
+  }
+  const p = PLAYERS[S.turn];
+  els.turn.textContent = 'Turno de ' + p.name;
+  els.turn.style.background = p.color;
+  els.turn.style.color = p.ink;
+  chipsHTML(els.chips, S.scores.map((v, i) => ({ color: PLAYERS[i].color, text: PLAYERS[i].name + ' · ' + v })), S.turn);
+}
+
+async function tap(i) {
+  const c = S.cards[i];
+  if (lock || c.done >= 0 || i === first) return;
+  els.cards[i].classList.add('up');
+  if (first == null) { first = i; return; }
+  const a = first;
+  first = null;
+  S.moves++;
+  lock = true;
+  if (S.cards[a].e === c.e) {
+    S.cards[a].done = c.done = S.turn;
+    S.scores[S.turn]++;
+    await sleep(380);
+    for (const k of [a, i]) {
+      els.cards[k].classList.add('done');
+      els.cards[k].style.setProperty('--pc', PLAYERS[S.turn].color);
+    }
+    if (S.cards.every(x => x.done >= 0)) {
+      store.clear(KEY);
+      renderScore();
+      return finish();
+    }
+  } else {
+    await sleep(950);
+    els.cards[a].classList.remove('up');
+    els.cards[i].classList.remove('up');
+    S.turn = (S.turn + 1) % S.n;
+  }
+  lock = false;
+  store.save(KEY, S);
+  renderScore();
+}
+
+function finish() {
+  const again = () => { S = newState(S.n, S.size, S.theme); store.save(KEY, S); startGame(); };
+  const buttons = [
+    { t: 'Jugar de nuevo', primary: true, fn: again },
+    { t: 'Cambiar opciones', fn: showSetup },
+    { t: 'Otros juegos', fn: () => { location.href = '../index.html'; } },
+  ];
+  if (S.n === 1) {
+    const bk = 'memorama-record-' + S.size, best = store.load(bk);
+    const isBest = best == null || S.moves < best;
+    if (isBest) store.save(bk, S.moves);
+    modal('🎉 ¡Completado!', `Lo lograste en ${S.moves} movimientos.` + (isBest ? ' ¡Nuevo récord!' : ` Tu récord es ${best}.`), buttons);
+    return;
+  }
+  const max = Math.max(...S.scores);
+  const winners = S.scores.map((v, i) => v === max ? PLAYERS[i].name : null).filter(Boolean);
+  const title = winners.length > 1 ? '🤝 ¡Empate!' : '🏆 ¡Ganó ' + winners[0] + '!';
+  const detail = S.scores.map((v, i) => `${PLAYERS[i].name}: ${v}`).join(' · ');
+  modal(title, (winners.length > 1 ? winners.join(' y ') + ' empatan. ' : '') + detail, buttons);
+}
+
+wireNewButton(KEY, showSetup);
+showSetup();
+</script>
+</body>
+</html>
